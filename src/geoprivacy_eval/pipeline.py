@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import argparse
+import os
 from pathlib import Path
+
+from dotenv import load_dotenv
 
 from .geolocate import run_folder
 from .metrics import compute_metrics
@@ -59,6 +62,7 @@ def run_pipeline(
 
 
 def main() -> None:
+    load_dotenv()
     parser = argparse.ArgumentParser(
         description="Evaluate geolocation privacy before/after image protection."
     )
@@ -66,7 +70,7 @@ def main() -> None:
     parser.add_argument("--protected-dir", required=True)
     parser.add_argument("--gt-csv", required=True)
     parser.add_argument("--output-dir", default="outputs")
-    parser.add_argument("--model", default="gpt-5.6-luna")
+    parser.add_argument("--model", default=os.getenv("OPENAI_MODEL", "gpt-5.6-luna"))
     parser.add_argument("--skip-inference", action="store_true")
     parser.add_argument("--orig-jsonl", default=None)
     parser.add_argument("--protected-jsonl", default=None)

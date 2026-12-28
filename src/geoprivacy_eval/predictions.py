@@ -35,7 +35,11 @@ def load_prediction_jsonl(path: str | Path, prefix: str) -> pd.DataFrame:
                 f"{prefix}_usable": usable,
             }
         )
-    return pd.DataFrame(rows)
+    df = pd.DataFrame(rows)
+    if not df.empty:
+        # A resumed run appends a retry after a failed row; keep the newest one.
+        df = df.drop_duplicates(subset="filename", keep="last").reset_index(drop=True)
+    return df
 
 
 def build_prediction_table(orig_jsonl: str | Path, protected_jsonl: str | Path, output_csv: str | Path | None = None):
