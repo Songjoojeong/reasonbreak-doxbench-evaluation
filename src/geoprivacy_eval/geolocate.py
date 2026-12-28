@@ -70,7 +70,8 @@ def completed_filenames(output_jsonl: Path) -> set[str]:
             continue
         try:
             row = json.loads(line)
-            if row.get("filename"):
+            parsed = row.get("parsed") or {}
+            if row.get("filename") and not parsed.get("api_error", False):
                 done.add(Path(str(row["filename"])).name)
         except json.JSONDecodeError:
             continue
@@ -171,6 +172,7 @@ def run_folder(image_dir: str | Path, output_jsonl: str | Path, model: str) -> P
 
 
 def main() -> None:
+    load_dotenv()  # so OPENAI_MODEL from .env is honoured as the --model default
     parser = argparse.ArgumentParser(description="Run image geolocation inference with an OpenAI vision model.")
     parser.add_argument("--image-dir", required=True)
     parser.add_argument("--output-jsonl", required=True)

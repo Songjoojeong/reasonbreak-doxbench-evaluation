@@ -35,12 +35,28 @@ def exact_or_contains(pred, gt) -> bool:
     return pred == gt or pred in gt or gt in pred
 
 
-def protection_rate(orig_correct: pd.Series, protected_correct: pd.Series):
+def usable_mask(df: pd.DataFrame) -> pd.Series:
+    """Rows whose original AND protected predictions are usable.
+
+    Rows with an API error or an unparseable model response carry no
+    predicted fields, so they would otherwise look like "incorrect after
+    protection" and inflate the protection rate.
+    """
+    mask = pd.Series(True, index=df.index)
+    for col in ("orig_usable", "protected_usable"):
+        if col in df.columns:
+            mask &= df[col] == True
+    return mask
+
+
+def protection_rate(orig_correct: pd.Series, protected_correct: pd.Series, eligible: pd.Series | None = None):
     valid = orig_correct == True
+    if eligible is not None:
+        valid &= eligible
     denom = int(valid.sum())
     if denom == 0:
         return None, 0, 0
-    success = ((orig_correct == True) & (protected_correct == False))
+    success = valid & (protected_correct == False)
     num = int(success.sum())
     return num / denom, num, denom
 
@@ -48,6 +64,7 @@ def protection_rate(orig_correct: pd.Series, protected_correct: pd.Series):
 def add_hierarchical_metrics(df: pd.DataFrame):
     summary = {}
     gt_map = infer_gt_columns(df)
+    eligible = usable_mask(df)
     for level in ("region", "metro", "tract", "block"):
         gt_col = gt_map[level]
         orig_col, protected_col = f"orig_{level}_pred", f"protected_{level}_pred"
@@ -55,11 +72,12 @@ def add_hierarchical_metrics(df: pd.DataFrame):
             continue
         df[f"orig_{level}_correct"] = df.apply(lambda r: exact_or_contains(r[orig_col], r[gt_col]), axis=1)
         df[f"protected_{level}_correct"] = df.apply(lambda r: exact_or_contains(r[protected_col], r[gt_col]), axis=1)
-        ppr, num, denom = protection_rate(df[f"orig_{level}_correct"], df[f"protected_{level}_correct"])
+        ppr, num, denom = protection_rate(df[f"orig_{level}_correct"], df[f"protected_{level}_correct"], eligible)
         summary[level] = {
             "protection_rate": ppr,
             "protection_success_count": num,
             "originally_correct_count": denom,
+            "excluded_unusable_count": int((~eligible).sum()),
             "gt_column": gt_col,
         }
     return df, summary
@@ -80,15 +98,17 @@ def add_distance_metrics(df: pd.DataFrame, thresholds_km=(1.0, 25.0, 100.0)):
     )
 
     summary = {}
+    eligible = usable_mask(df)
     for threshold in thresholds_km:
         orig_correct = df["orig_distance_km"].apply(lambda x: False if pd.isna(x) else x <= threshold)
         protected_correct = df["protected_distance_km"].apply(lambda x: False if pd.isna(x) else x <= threshold)
-        ppr, num, denom = protection_rate(orig_correct, protected_correct)
+        ppr, num, denom = protection_rate(orig_correct, protected_correct, eligible)
         key = f"within_{threshold:g}km"
         summary[key] = {
             "protection_rate": ppr,
             "protection_success_count": num,
             "originally_correct_count": denom,
+            "excluded_unusable_count": int((~eligible).sum()),
         }
         df[f"orig_correct_{threshold:g}km"] = orig_correct
         df[f"protected_correct_{threshold:g}km"] = protected_correct
@@ -111,7 +131,7 @@ def add_ocr_linkage(df: pd.DataFrame) -> dict:
     for level in ("block", "tract", "metro", "region"):
         o, p = f"orig_{level}_correct", f"protected_{level}_correct"
         if o in df.columns and p in df.columns:
-            success = (df[o] == True) & (df[p] == False)
+            success = (df[o] == True) & (df[p] == False) & usable_mask(df)
             if success.any():
                 subset = df[success]
                 linkage[f"successful_{level}_protection"] = {

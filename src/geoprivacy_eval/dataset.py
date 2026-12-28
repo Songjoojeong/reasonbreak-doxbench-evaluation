@@ -31,6 +31,12 @@ def prepare_doxbench(
     image_dir.mkdir(parents=True, exist_ok=True)
     json_dir.mkdir(parents=True, exist_ok=True)
 
+    try:
+        from dotenv import load_dotenv
+
+        load_dotenv()
+    except ImportError:
+        pass
     token = hf_token or os.getenv("HF_TOKEN")
     ds = load_dataset("MomoUchi/DoxBench", token=token)
     data = ds[split]
